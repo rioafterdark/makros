@@ -70,6 +70,9 @@ export function num(v) {
   return Number.isFinite(n) ? n : 0;
 }
 
+// Unit a food or entry is measured in: grams (default) or millilitres.
+export const U = (x) => (x && x.unit === 'ml' ? 'ml' : 'g');
+
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

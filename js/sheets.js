@@ -1,7 +1,7 @@
 // All bottom-sheet flows: add food, amount, scan, quick add, food form, meal builder, check-in, welcome.
 import { db, settings, setSetting, setTargetsFrom, targetFor } from './db.js';
 import { openSheet, closeSheet, toast, confirmSheet, ICON } from './ui.js';
-import { esc, fmt, num, round, scale, sum, zero, matches, uid, today, kcalFromMacros, MACROS } from './util.js';
+import { esc, fmt, num, round, scale, sum, zero, matches, uid, today, kcalFromMacros, MACROS, U } from './util.js';
 import { lookupBarcode, search as offSearch, startScanner } from './off.js';
 import {
   state, render, logFood, logQuick, logMeal, updateEntryGrams, slots, defaultSlot,
@@ -88,7 +88,7 @@ export function openAdd({ date = state.date, slot = defaultSlot(), pick = false,
         }
         for (const f of fl) {
           const sv = f.servings?.[0];
-          const line = sv && f.source !== 'recipe' ? `${esc(sv.label)}: ${fmt(scale(f.per100, sv.grams).kcal)} kcal · P ${fmt(scale(f.per100, sv.grams).p, 1)}` : `100 g: ${per100Line(f.per100)}`;
+          const line = sv && f.source !== 'recipe' ? `${esc(sv.label)}: ${fmt(scale(f.per100, sv.grams).kcal)} kcal · P ${fmt(scale(f.per100, sv.grams).p, 1)}` : `100 ${U(f)}: ${per100Line(f.per100)}`;
           html += `<div class="item" data-food="${f.id}" role="button" tabindex="0"><div class="main"><div class="n">${esc(f.name)}${f.source === 'recipe' ? '<span class="badge">Recipe</span>' : ''}</div>
             <div class="d">${f.brand && f.source !== 'recipe' ? esc(f.brand) + ' · ' : ''}${line}</div></div>
             <button class="icon-btn star ${f.favourite ? 'on' : ''}" data-favf="${f.id}" aria-label="Favourite">${ICON.star}</button></div>`;
@@ -169,21 +169,22 @@ export function openAmount({ food, date = state.date, slot = defaultSlot(), entr
   const servings = food.servings || [];
   const P = entry?.per100 || food.per100; // a logged entry keeps its own nutrition snapshot
   let grams = entry ? entry.grams : food.lastGrams || servings[0]?.grams || 100;
-  let unit = null; // serving index when counting servings
+  let unit = servings.findIndex((s) => s.grams === grams); // serving index when counting servings
+  if (unit < 0) unit = null;
   let qty = 1;
   const isFoodSaved = !!food.id;
 
   openSheet({
     title: food.name,
     body: `
-      <p class="small muted" style="margin:0 0 10px">${food.brand ? esc(food.brand) + ' · ' : ''}per 100 g: ${per100Line(P)}</p>
+      <p class="small muted" style="margin:0 0 10px">${food.brand ? esc(food.brand) + ' · ' : ''}per 100 ${U(food)}: ${per100Line(P)}</p>
       <div class="chips" data-chips>
-        <button class="chip" data-g="100">100 g</button>
-        ${servings.map((s, i) => `<button class="chip" data-sv="${i}">${esc(s.label)} · ${fmt(s.grams)} g</button>`).join('')}
+        <button class="chip" data-g="100">100 ${U(food)}</button>
+        ${servings.map((s, i) => `<button class="chip" data-sv="${i}">${esc(s.label)} · ${fmt(s.grams)} ${U(food)}</button>`).join('')}
       </div>
       <div class="grid2" style="margin-top:12px; align-items:end">
-        <label class="field"><span>Grams</span><input class="input big" inputmode="decimal" data-grams value="${round(grams, 1)}"></label>
-        <label class="field ${servings.length ? '' : 'hidden'}" data-qtywrap><span>Servings</span><input class="input big" inputmode="decimal" data-qty value="1" disabled></label>
+        <label class="field"><span>${U(food) === 'ml' ? 'Millilitres' : 'Grams'}</span><input class="input big" inputmode="decimal" data-grams value="${round(grams, 1)}"></label>
+        <label class="field ${servings.length ? '' : 'hidden'}" data-qtywrap><span>Servings</span><input class="input big" inputmode="decimal" data-qty value="1" ${unit === null ? 'disabled' : ''}></label>
       </div>
       <div style="margin-top:12px" data-prev></div>
       ${pick ? '' : `<div class="grid2" style="margin-top:12px"><label class="field"><span>Meal</span>${slotSelect(entry ? entry.slot : slot)}</label>
@@ -230,7 +231,7 @@ export function openAmount({ food, date = state.date, slot = defaultSlot(), entr
           toast('Updated');
         } else {
           await logFood(food, grams, date, s);
-          toast(`Logged ${fmt(grams)} g ${food.name}`);
+          toast(`Logged ${fmt(grams)} ${U(food)} ${food.name}`);
         }
         close(); onDone?.(food, grams);
         render();
@@ -266,7 +267,7 @@ function openMealLog(meal, date, slot, closeParent) {
       const upd = () => {
         el.querySelector('[data-list]').innerHTML = meal.items.map((it) => {
           const f = fm.get(it.foodId);
-          return `<div class="item"><div class="main"><div class="n">${esc(f ? f.name : it.name)}</div></div><div class="small muted">${it.grams ? fmt(it.grams * factor) + ' g' : 'quick'}</div></div>`;
+          return `<div class="item"><div class="main"><div class="n">${esc(f ? f.name : it.name)}</div></div><div class="small muted">${it.grams ? fmt(it.grams * factor) + ' ' + U(f) : 'quick'}</div></div>`;
         }).join('');
         const t = mealTotals(meal, fm);
         const m = {}; for (const k of MACROS) m[k] = t[k] * factor;
@@ -391,9 +392,11 @@ export function openFoodForm({ food = null, draft = {}, onSaved } = {}) {
         <label class="field"><span>Brand</span><input class="input" data-k="brand" value="${esc(f.brand || '')}"></label>
         <label class="field"><span>Barcode</span><input class="input" data-k="barcode" inputmode="numeric" value="${esc(f.barcode || '')}"></label>
       </div>
+      <label class="field" style="margin-top:10px"><span>Measured in</span><select class="input" data-unit>
+        <option value="g" ${U(f) === 'g' ? 'selected' : ''}>Grams (g)</option><option value="ml" ${U(f) === 'ml' ? 'selected' : ''}>Millilitres (ml) — drinks</option></select></label>
       <div class="row between" style="margin:16px 0 8px"><span class="eyebrow" style="margin:0">Nutrition</span>
-        <div class="seg" data-basis><button class="on" data-b="g100">Per 100 g</button><button data-b="serv">Per serving</button></div></div>
-      <label class="field hidden" data-servwrap><span>Serving size (g) — as printed on the label</span><input class="input" inputmode="decimal" data-servg placeholder="e.g. 30"></label>
+        <div class="seg" data-basis><button class="on" data-b="g100" data-per100>Per 100 ${U(f)}</button><button data-b="serv">Per serving</button></div></div>
+      <label class="field hidden" data-servwrap><span data-servlbl>Serving size (${U(f)}) — as printed on the label</span><input class="input" inputmode="decimal" data-servg placeholder="e.g. 30"></label>
       <div class="grid5" style="margin-top:8px">
         ${[['kcal', 'kcal'], ['p', 'Prot'], ['c', 'Carb'], ['f', 'Fat'], ['fib', 'Fiber']].map(([k, l]) => `<label class="field"><span>${l}</span><input class="input" inputmode="decimal" data-n="${k}" value="${f.per100[k] ?? ''}"></label>`).join('')}
       </div>
@@ -417,6 +420,11 @@ export function openFoodForm({ food = null, draft = {}, onSaved } = {}) {
       };
       drawSv();
       el.querySelector('[data-addsv]').onclick = () => { servings.push({ label: '', grams: 0 }); drawSv(); svs.querySelector(`[data-svl="${servings.length - 1}"]`)?.focus(); };
+      el.querySelector('[data-unit]').onchange = (e) => {
+        const u = e.target.value;
+        el.querySelector('[data-per100]').textContent = `Per 100 ${u}`;
+        el.querySelector('[data-servlbl]').textContent = `Serving size (${u}) — as printed on the label`;
+      };
       el.querySelector('[data-basis]').onclick = (e) => {
         const b = e.target.closest('[data-b]'); if (!b) return;
         basis = b.dataset.b;
@@ -441,9 +449,11 @@ export function openFoodForm({ food = null, draft = {}, onSaved } = {}) {
           per100 = {}; for (const k of MACROS) per100[k] = round((n[k] * 100) / sg, 2);
           if (!servings.some((s) => s.grams === sg)) servings.unshift({ label: '1 serving', grams: sg });
         }
+        const unit = el.querySelector('[data-unit]').value;
         Object.assign(f, {
+          unit,
           name: v('name'), brand: v('brand'), barcode: v('barcode').replace(/\D/g, ''), per100,
-          servings: servings.filter((s) => s.grams > 0).map((s) => ({ label: s.label || `${s.grams} g`, grams: s.grams })),
+          servings: servings.filter((s) => s.grams > 0).map((s) => ({ label: s.label || `${s.grams} ${unit}`, grams: s.grams })),
           favourite: el.querySelector('[data-fav]').checked,
         });
         if (!f.id) { f.id = uid(); f.createdAt = Date.now(); }

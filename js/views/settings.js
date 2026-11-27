@@ -4,7 +4,7 @@ import { toast, download, confirmSheet } from '../ui.js';
 import { render } from '../logic.js';
 import { openCheckIn } from '../sheets.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 export async function renderSettings(view, top) {
   top.innerHTML = '';
@@ -134,8 +134,8 @@ export async function renderSettings(view, top) {
   };
   view.querySelector('[data-csve]').onclick = async () => {
     const entries = (await db.all('entries')).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
-    const rows = [['date', 'slot', 'food', 'brand', 'grams', 'kcal', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g']];
-    for (const e of entries) rows.push([e.date, e.slot, e.name, e.brand || '', e.grams ?? '', e.macros.kcal, e.macros.p, e.macros.c, e.macros.f, e.macros.fib]);
+    const rows = [['date', 'slot', 'food', 'brand', 'amount', 'unit', 'kcal', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g']];
+    for (const e of entries) rows.push([e.date, e.slot, e.name, e.brand || '', e.grams ?? '', e.grams ? (e.unit || 'g') : '', e.macros.kcal, e.macros.p, e.macros.c, e.macros.f, e.macros.fib]);
     download(`makros-entries-${today()}.csv`, toCSV(rows), 'text/csv');
   };
   view.querySelector('[data-wipe]').onclick = async () => {

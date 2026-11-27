@@ -21,7 +21,7 @@ export async function logFood(food, grams, date, slot) {
   await db.put('foods', food);
   const entry = {
     id: uid(), date, slot, createdAt: Date.now(),
-    foodId: food.id, name: food.name, brand: food.brand || '', grams: round(grams, 1),
+    foodId: food.id, name: food.name, brand: food.brand || '', grams: round(grams, 1), unit: food.unit === 'ml' ? 'ml' : 'g',
     per100: { ...food.per100 }, macros: roundM(scale(food.per100, grams)),
   };
   await db.put('entries', entry);

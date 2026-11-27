@@ -9,6 +9,8 @@ A personal macro tracker built as an offline-first PWA. It's the sibling of SANC
 - **Meals and recipes**: a *meal* logs several foods in one tap. A *recipe* takes its ingredients plus the cooked weight and turns them into a food you log by grams (or by portion).
 - **History**: 7, 30 or 90 days, or all time. Includes averages, adherence, streak, a weight trend chart, intake vs. estimated maintenance, calories and protein against target, macro split, a weekly averages table, and a day list (tap a day to open it).
 - **Adaptive coach**: a weekly check-in fits a line through your weigh-ins, compares it with what you logged, and back-calculates your real maintenance. It then proposes new targets: protein and fat stay fixed, and carbs absorb the change. You choose whether to apply them.
+- **Built-in favourites**: `js/seed.js` holds your usual foods. Each one is added once per device as a favourite. Foods you delete stay deleted, and foods you already had are favourited rather than duplicated. To add more, append an entry with a new `id` and bump `VERSION` in `sw.js`.
+- **Units**: foods can be measured in grams or millilitres (drinks).
 - **Backup**: JSON export and import (keep one before you change phones), plus CSV exports for Excel (semicolon-separated, with decimal commas).
 
 All data stays on your device. Nothing is sent anywhere except Open Food Facts lookups when you search or scan.

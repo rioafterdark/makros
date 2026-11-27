@@ -27,7 +27,7 @@ export async function renderFoods(view, top) {
         .sort((a, b) => (b.favourite - a.favourite) || a.name.localeCompare(b.name));
       list.innerHTML = fl.length ? fl.map((f) => `<button class="item" data-food="${f.id}"><div class="main">
           <div class="n">${f.favourite ? '<span class="gold">★</span> ' : ''}${esc(f.name)}${f.source === 'off' ? '<span class="badge">OFF</span>' : ''}</div>
-          <div class="d">${f.brand ? esc(f.brand) + ' · ' : ''}100 g: ${fmt(f.per100.kcal)} kcal · P ${fmt(f.per100.p, 1)} · C ${fmt(f.per100.c, 1)} · F ${fmt(f.per100.f, 1)}</div></div></button>`).join('')
+          <div class="d">${f.brand ? esc(f.brand) + ' · ' : ''}100 ${f.unit || 'g'}: ${fmt(f.per100.kcal)} kcal · P ${fmt(f.per100.p, 1)} · C ${fmt(f.per100.c, 1)} · F ${fmt(f.per100.f, 1)}</div></div></button>`).join('')
         : `<div class="empty"><span class="glyph">M</span>${query ? 'No matches.' : 'Your food library is empty.<br>Foods you create, scan or find online are saved here.'}</div>`;
       list.querySelectorAll('[data-food]').forEach((b) => b.onclick = () => openFoodForm({ food: fm.get(b.dataset.food) }));
     } else {

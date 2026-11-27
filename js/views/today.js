@@ -70,7 +70,7 @@ export async function renderToday(view, top) {
         <button class="icon-btn" data-slotmenu="${esc(sl)}" aria-label="${esc(sl)} options">${ICON.more}</button></div>
       ${es.map((e) => `<button class="entry" data-entry="${e.id}">
         <div style="min-width:0"><div class="n">${esc(e.name)}</div>
-        <div class="d">${e.grams ? `${fmt(e.grams)} g` : 'Quick add'}${e.brand ? ' · ' + esc(e.brand) : ''}</div></div>
+        <div class="d">${e.grams ? `${fmt(e.grams)} ${e.unit || 'g'}` : 'Quick add'}${e.brand ? ' · ' + esc(e.brand) : ''}</div></div>
         <div class="k">${fmt(e.macros.kcal)}<small>P ${fmt(e.macros.p)} · C ${fmt(e.macros.c)} · F ${fmt(e.macros.f)}</small></div></button>`).join('')}
       <div class="slot-add"><button class="btn sm" data-add="${esc(sl)}">${ICON.plus.replace('<svg', '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"')} Add food</button></div>
     </section>`;

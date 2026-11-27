@@ -8,6 +8,7 @@ import { renderFoods } from './views/foods.js';
 import { renderSettings } from './views/settings.js';
 import { openWelcome, openAdd } from './sheets.js';
 import { debounce, today } from './util.js';
+import { applySeeds } from './seed.js';
 
 const view = document.getElementById('view');
 const top = document.getElementById('topSub');
@@ -54,6 +55,7 @@ document.addEventListener('visibilitychange', () => {
 // app shortcuts: ?add=1 opens the add sheet
 async function boot() {
   await loadSettings();
+  try { await applySeeds(); } catch (e) { console.error('seed', e); }
   await render();
   if (!settings().onboarded) openWelcome();
   else if (new URLSearchParams(location.search).get('add')) openAdd({});
