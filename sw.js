@@ -1,6 +1,6 @@
 // MAKROS service worker — offline app shell.
 // Bump VERSION whenever you change any file so phones pick up the update.
-const VERSION = 'makros-v1.1.0';
+const VERSION = 'makros-v1.1.1';
 const SHELL = [
   './',
   './index.html',
