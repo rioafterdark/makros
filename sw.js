@@ -1,6 +1,6 @@
 // MAKROS service worker — offline app shell.
 // Bump VERSION whenever you change any file so phones pick up the update.
-const VERSION = 'makros-v1.1.1';
+const VERSION = 'makros-v1.1.2';
 const SHELL = [
   './',
   './index.html',
@@ -23,12 +23,9 @@ const SHELL = [
   './fonts/unifraktur.woff2',
   './fonts/cormorant-500.woff2',
   './fonts/cormorant-700.woff2',
-  './icons/icon.svg',
-  './icons/favicon.svg',
-  './icons/mark.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/apple-touch-icon.png'
+  './apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (e) => {
