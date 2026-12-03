@@ -66,6 +66,17 @@ export async function logMeal(meal, date, slot, factor = 1) {
   return out;
 }
 
+// Copy entries to another day/slot. With `grams`, a single food entry is re-scaled to that amount.
+export async function copyToDay(entries, toDate, slot = null, grams = null) {
+  const out = entries.map((e, i) => {
+    const c = { ...e, id: uid(), date: toDate, slot: slot || e.slot, createdAt: Date.now() + i };
+    if (grams != null && e.per100) { c.grams = round(grams, 1); c.macros = roundM(scale(e.per100, grams)); }
+    return c;
+  });
+  if (out.length) await db.putMany('entries', out);
+  return out;
+}
+
 export async function copyEntries(fromDate, toDate, slot = null, toSlot = null) {
   const src = (await db.entriesFor(fromDate)).filter((e) => !slot || e.slot === slot);
   const copies = src.map((e) => ({ ...e, id: uid(), date: toDate, slot: toSlot || e.slot, createdAt: Date.now() }));

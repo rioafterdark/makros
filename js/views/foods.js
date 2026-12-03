@@ -2,7 +2,7 @@ import { db } from '../db.js';
 import { esc, fmt, matches } from '../util.js';
 import { ICON } from '../ui.js';
 import { state, render, mealTotals } from '../logic.js';
-import { openFoodForm, openMealBuilder, openScanner } from '../sheets.js';
+import { openFoodForm, openMealBuilder, openScanner, openLabelReader, draftFromLabel } from '../sheets.js';
 
 let query = '';
 
@@ -16,7 +16,7 @@ export async function renderFoods(view, top) {
 
   let html = `<div class="searchbar" style="margin-bottom:10px">${ICON.search}<input class="input" type="search" data-q placeholder="Filter ${isFoods ? 'foods' : 'meals & recipes'}…" value="${esc(query)}"></div>
     <div class="row" style="margin-bottom:12px">
-      ${isFoods ? `<button class="btn sm primary" data-new>New food</button><button class="btn sm" data-scan>Scan to add</button>` : `<button class="btn sm primary" data-newmeal>New meal / recipe</button>`}
+      ${isFoods ? `<button class="btn sm primary" data-new>New food</button><button class="btn sm" data-scan>Barcode</button><button class="btn sm" data-label>Read label</button>` : `<button class="btn sm primary" data-newmeal>New meal / recipe</button>`}
     </div><section class="card" style="padding:4px 14px"><div class="list" data-list></div></section>`;
   view.innerHTML = html;
 
@@ -48,4 +48,5 @@ export async function renderFoods(view, top) {
   view.querySelector('[data-new]')?.addEventListener('click', () => openFoodForm({}));
   view.querySelector('[data-newmeal]')?.addEventListener('click', () => openMealBuilder({}));
   view.querySelector('[data-scan]')?.addEventListener('click', () => openScanner({ library: true }));
+  view.querySelector('[data-label]')?.addEventListener('click', () => openLabelReader({ onResult: (r) => openFoodForm({ draft: draftFromLabel(r), fromLabel: r }) }));
 }

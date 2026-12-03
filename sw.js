@@ -1,6 +1,6 @@
 // MAKROS service worker — offline app shell.
 // Bump VERSION whenever you change any file so phones pick up the update.
-const VERSION = 'makros-v1.1.2';
+const VERSION = 'makros-v1.2.0';
 const SHELL = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const SHELL = [
   './js/charts.js',
   './js/off.js',
   './js/seed.js',
+  './js/label.js',
   './js/ui.js',
   './js/logic.js',
   './js/sheets.js',
@@ -47,6 +48,8 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((hit) => {
+      // The label reader's engine and language files never change for a given version: serve from cache
+      if (hit && url.pathname.includes('/js/vendor/')) return hit;
       const net = fetch(e.request)
         .then((res) => {
           if (res.ok) {

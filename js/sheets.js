@@ -1,11 +1,12 @@
 // All bottom-sheet flows: add food, amount, scan, quick add, food form, meal builder, check-in, welcome.
 import { db, settings, setSetting, setTargetsFrom, targetFor } from './db.js';
 import { openSheet, closeSheet, toast, confirmSheet, ICON } from './ui.js';
-import { esc, fmt, num, round, scale, sum, zero, matches, uid, today, kcalFromMacros, MACROS, U } from './util.js';
+import { esc, fmt, num, round, scale, sum, zero, matches, uid, today, kcalFromMacros, MACROS, U, prettyDate, addDays } from './util.js';
+import { readLabel } from './label.js';
 import { lookupBarcode, search as offSearch, startScanner } from './off.js';
 import {
   state, render, logFood, logQuick, logMeal, updateEntryGrams, slots, defaultSlot,
-  mealTotals, syncRecipeFood, intakeMap, saveWeight, markCheckIn,
+  mealTotals, syncRecipeFood, intakeMap, saveWeight, markCheckIn, copyToDay,
 } from './logic.js';
 import { currentState, recommend, KCAL_PER_KG } from './coach.js';
 
@@ -40,44 +41,48 @@ async function toggleFav(store, obj) {
 
 // ================================================================== ADD
 export function openAdd({ date = state.date, slot = defaultSlot(), pick = false, onPick } = {}) {
-  let tab = 'recent';
+  let tab = 'fav';
   let q = '';
   let online = [];
   let ptOnly = false;
   const tabs = pick
-    ? [['recent', 'Recent'], ['fav', 'Favourites'], ['foods', 'My foods'], ['online', 'Online']]
-    : [['recent', 'Recent'], ['fav', 'Favourites'], ['foods', 'My foods'], ['meals', 'Meals'], ['online', 'Online']];
+    ? [['fav', 'Favourites'], ['history', 'History'], ['foods', 'My foods'], ['online', 'Online']]
+    : [['fav', 'Favourites'], ['history', 'History'], ['foods', 'My foods'], ['meals', 'Meals'], ['online', 'Online']];
+  const afterPick = (fd, g) => { if (pick) { onPick(fd, g); closeAdd?.(); } };
+  let closeAdd = null;
 
   openSheet({
     title: pick ? 'Add ingredient' : `Add to ${slot}`,
     body: `
       <div class="searchbar">${ICON.search}<input class="input" type="search" placeholder="Search your foods…" data-q autocomplete="off" autofocus></div>
-      <div class="row" style="margin:10px 0">
-        <button class="btn sm" data-scan>${iconInline(ICON.scan)} Scan</button>
+      <div class="row wrap" style="margin:10px 0">
+        <button class="btn sm" data-scan>${iconInline(ICON.scan)} Barcode</button>
+        <button class="btn sm" data-label>${iconInline(ICON.camera)} Label</button>
         ${pick ? '' : `<button class="btn sm" data-quick>${iconInline(ICON.bolt)} Quick add</button>`}
         <button class="btn sm" data-new>${iconInline(ICON.plus)} New food</button>
       </div>
       <div class="chips" data-tabs>${tabs.map(([k, l]) => `<button class="chip ${k === tab ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
       <div data-results style="margin-top:6px"></div>`,
-    onMount: (el, close) => {
+    onMount: async (el, close) => {
+      closeAdd = close;
       const res = el.querySelector('[data-results]');
       const qi = el.querySelector('[data-q]');
+      // open on History when there are no favourites yet
+      if (!(await db.all('foods')).some((f) => f.favourite)) tab = 'history';
 
       const draw = async () => {
         el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-        qi.placeholder = tab === 'online' ? 'Search Open Food Facts…' : 'Search your foods…';
+        qi.placeholder = tab === 'online' ? 'Search Open Food Facts…' : tab === 'history' ? 'Search your history…' : 'Search your foods…';
         if (tab === 'online') return drawOnline();
+        if (tab === 'history') return drawHistory();
         const [foods, meals] = await Promise.all([db.all('foods'), pick ? [] : db.all('meals')]);
         let fl = foods, ml = meals.filter((m) => m.type !== 'recipe');
         if (q) { fl = fl.filter((f) => matches(`${f.name} ${f.brand || ''}`, q)); ml = ml.filter((m) => matches(m.name, q)); }
-        if (tab === 'recent' && !q) { fl = fl.filter((f) => f.lastUsed).sort((a, b) => b.lastUsed - a.lastUsed).slice(0, 30); ml = ml.filter((m) => m.lastUsed).sort((a, b) => b.lastUsed - a.lastUsed).slice(0, 5); }
-        else if (tab === 'fav') { fl = fl.filter((f) => f.favourite); ml = ml.filter((m) => m.favourite); }
+        if (tab === 'fav') { fl = fl.filter((f) => f.favourite); ml = ml.filter((m) => m.favourite); }
         else if (tab === 'foods') { ml = []; }
         else if (tab === 'meals') { fl = []; }
-        if (tab !== 'recent' || q) {
-          fl.sort((a, b) => (b.favourite - a.favourite) || (b.useCount || 0) - (a.useCount || 0) || a.name.localeCompare(b.name));
-          ml.sort((a, b) => (b.favourite - a.favourite) || a.name.localeCompare(b.name));
-        }
+        fl.sort((a, b) => (b.favourite - a.favourite) || (b.useCount || 0) - (a.useCount || 0) || a.name.localeCompare(b.name));
+        ml.sort((a, b) => (b.favourite - a.favourite) || a.name.localeCompare(b.name));
         const fm = new Map(foods.map((f) => [f.id, f]));
         let html = '';
         for (const m of ml) {
@@ -94,7 +99,7 @@ export function openAdd({ date = state.date, slot = defaultSlot(), pick = false,
             <button class="icon-btn star ${f.favourite ? 'on' : ''}" data-favf="${f.id}" aria-label="Favourite">${ICON.star}</button></div>`;
         }
         if (!html) {
-          const msg = q ? `Nothing saved matches “${esc(q)}”.` : tab === 'fav' ? 'Star foods and meals to keep them here.' : tab === 'meals' ? 'Build meals in Foods → Meals & recipes.' : 'Foods you log will show up here.';
+          const msg = q ? `Nothing saved matches “${esc(q)}”.` : tab === 'fav' ? 'Star foods and meals to keep them here.' : tab === 'meals' ? 'Build meals in Foods → Meals & recipes.' : 'Foods you create or log will show up here.';
           html = `<div class="empty">${msg}${q ? `<div style="margin-top:12px"><button class="btn gold sm" data-goonline>Search Open Food Facts</button></div>` : ''}</div>`;
         }
         res.innerHTML = `<div class="list">${html}</div>`;
@@ -102,7 +107,7 @@ export function openAdd({ date = state.date, slot = defaultSlot(), pick = false,
         res.querySelectorAll('[data-food]').forEach((n) => n.addEventListener('click', (e) => {
           if (e.target.closest('.star')) return;
           const f = fm.get(n.dataset.food);
-          openAmount({ food: f, date, slot, pick, onDone: (food, grams) => { if (pick) { onPick(food, grams); close(); } } });
+          openAmount({ food: f, date, slot, pick, onDone: afterPick });
         }));
         res.querySelectorAll('[data-meal]').forEach((n) => n.addEventListener('click', (e) => {
           if (e.target.closest('.star')) return;
@@ -113,6 +118,45 @@ export function openAdd({ date = state.date, slot = defaultSlot(), pick = false,
         }));
         res.querySelectorAll('[data-favm]').forEach((b) => b.addEventListener('click', async (e) => {
           e.stopPropagation(); b.classList.toggle('on', await toggleFav('meals', meals.find((m) => m.id === b.dataset.favm)));
+        }));
+      };
+
+      // History: the last 15 things you logged that aren't favourites (same amount, one tap)
+      const drawHistory = async () => {
+        const [foods, entries] = await Promise.all([db.all('foods'), db.entriesRange(addDays(today(), -120), addDays(today(), 1))]);
+        const fm = new Map(foods.map((f) => [f.id, f]));
+        entries.sort((a, b) => b.createdAt - a.createdAt);
+        const seen = new Set();
+        const list = [];
+        for (const e of entries) {
+          if (list.length >= 15) break;
+          const food = e.foodId ? fm.get(e.foodId) : null;
+          if (food?.favourite) continue;
+          if (pick && !e.per100) continue;
+          if (q && !matches(`${e.name} ${e.brand || ''}`, q)) continue;
+          const key = e.foodId ? `${e.foodId}|${e.grams}` : `q|${e.name}|${e.macros?.kcal}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          list.push(e);
+        }
+        res.innerHTML = list.length ? `<div class="list">${list.map((e, i) => `<div class="item" data-h="${i}" role="button" tabindex="0"><div class="main">
+            <div class="n">${esc(e.name)}${e.per100 ? '' : '<span class="badge">Quick</span>'}</div>
+            <div class="d">${e.grams ? `${fmt(e.grams)} ${e.unit || 'g'} · ` : ''}${fmt(e.macros.kcal)} kcal · P ${fmt(e.macros.p)} · ${prettyDate(e.date)}, ${esc(e.slot)}</div></div>
+            ${e.foodId && fm.has(e.foodId) ? `<button class="icon-btn star" data-hfav="${e.foodId}" aria-label="Add to favourites">${ICON.star}</button>` : ''}</div>`).join('')}</div>
+            <p class="small muted" style="margin:8px 4px 0">Last ${list.length} logged items that aren't favourites. Tap to log again with the same amount.</p>`
+          : `<div class="empty">${q ? `Nothing in your history matches “${esc(q)}”.` : 'Nothing here yet — items you log (apart from favourites) show up here.'}</div>`;
+        res.querySelectorAll('[data-h]').forEach((n) => n.addEventListener('click', (ev) => {
+          if (ev.target.closest('.star')) return;
+          const e = list[+n.dataset.h];
+          if (!e.per100) { openQuick({ date, slot, preset: e }); return; }
+          const food = fm.get(e.foodId) || { name: e.name, brand: e.brand, per100: e.per100, unit: e.unit, servings: [] };
+          openAmount({ food, date, slot, pick, grams: e.grams, onDone: afterPick });
+        }));
+        res.querySelectorAll('[data-hfav]').forEach((b) => b.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          const f = fm.get(b.dataset.hfav);
+          b.classList.toggle('on', await toggleFav('foods', f));
+          toast(f.favourite ? `${f.name} added to favourites` : 'Removed from favourites');
         }));
       };
 
@@ -130,7 +174,7 @@ export function openAdd({ date = state.date, slot = defaultSlot(), pick = false,
         res.querySelectorAll('[data-off]').forEach((n) => n.addEventListener('click', async () => {
           let food = online[+n.dataset.off];
           if (food.barcode) { const ex = await db.foodByBarcode(food.barcode); if (ex) food = ex; }
-          openAmount({ food: { ...food }, date, slot, pick, onDone: (fd, g) => { if (pick) { onPick(fd, g); close(); } } });
+          openAmount({ food: { ...food }, date, slot, pick, onDone: afterPick });
         }));
       };
 
@@ -154,9 +198,12 @@ export function openAdd({ date = state.date, slot = defaultSlot(), pick = false,
         const b = e.target.closest('[data-tab]'); if (!b) return;
         tab = b.dataset.tab; draw();
       });
-      el.querySelector('[data-scan]').onclick = () => openScanner({ date, slot, pick, onDone: (fd, g) => { if (pick) { onPick(fd, g); close(); } } });
+      el.querySelector('[data-scan]').onclick = () => openScanner({ date, slot, pick, onDone: afterPick });
+      el.querySelector('[data-label]').onclick = () => openLabelReader({
+        onResult: (r) => openFoodForm({ draft: draftFromLabel(r), fromLabel: r, onSaved: (f) => openAmount({ food: f, date, slot, pick, onDone: afterPick }) }),
+      });
       el.querySelector('[data-quick]')?.addEventListener('click', () => openQuick({ date, slot }));
-      el.querySelector('[data-new]').onclick = () => openFoodForm({ onSaved: (f) => openAmount({ food: f, date, slot, pick, onDone: (fd, g) => { if (pick) { onPick(fd, g); close(); } } }) });
+      el.querySelector('[data-new]').onclick = () => openFoodForm({ onSaved: (f) => openAmount({ food: f, date, slot, pick, onDone: afterPick }) });
       draw();
     },
   });
@@ -165,10 +212,11 @@ export function openAdd({ date = state.date, slot = defaultSlot(), pick = false,
 function iconInline(svg) { return svg.replace('<svg ', '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '); }
 
 // ================================================================== AMOUNT
-export function openAmount({ food, date = state.date, slot = defaultSlot(), entry = null, pick = false, onDone } = {}) {
+export function openAmount({ food, date = state.date, slot = defaultSlot(), entry = null, pick = false, grams: presetGrams = null, onDone } = {}) {
   const servings = food.servings || [];
   const P = entry?.per100 || food.per100; // a logged entry keeps its own nutrition snapshot
-  let grams = entry ? entry.grams : food.lastGrams || servings[0]?.grams || 100;
+  let grams = entry ? entry.grams : presetGrams || food.lastGrams || servings[0]?.grams || 100;
+  const canCopy = entry && entry.date !== today();
   let unit = servings.findIndex((s) => s.grams === grams); // serving index when counting servings
   if (unit < 0) unit = null;
   let qty = 1;
@@ -189,6 +237,7 @@ export function openAmount({ food, date = state.date, slot = defaultSlot(), entr
       <div style="margin-top:12px" data-prev></div>
       ${pick ? '' : `<div class="grid2" style="margin-top:12px"><label class="field"><span>Meal</span>${slotSelect(entry ? entry.slot : slot)}</label>
         <label class="field"><span>Favourite</span><button class="btn block star ${food.favourite ? 'on' : ''}" data-fav>${iconInline(ICON.star)} ${food.favourite ? 'Saved' : 'Save'}</button></label></div>`}
+      ${canCopy ? `<button class="btn gold block" style="margin-top:12px" data-totoday>${iconInline(ICON.copy)} Add to today…</button>` : ''}
     `,
     footer: entry
       ? `<button class="btn danger" data-del>Delete</button><button class="btn primary" data-ok>Update</button>`
@@ -241,7 +290,44 @@ export function openAmount({ food, date = state.date, slot = defaultSlot(), entr
         close(); render();
         toast('Entry deleted', { label: 'Undo', run: async () => { await db.put('entries', entry); render(); } });
       });
+      el.querySelector('[data-totoday]')?.addEventListener('click', async () => {
+        if (!(grams > 0)) { toast('Enter an amount first.'); return; }
+        const s = await pickSlot({ title: 'Add to today', cur: entry.slot, note: `${fmt(grams)} ${U(food)} ${food.name}` });
+        if (!s) return;
+        await copyToDay([entry], today(), s, grams);
+        close(); render();
+        addedToast(s);
+      });
     },
+  });
+}
+
+function addedToast(slot) {
+  toast(`Added to today · ${slot}`, state.date !== today() ? { label: 'View', run: () => { state.date = today(); render(); } } : undefined);
+}
+
+// Ask which meal slot to use. Resolves to the slot name, or null if cancelled.
+export function pickSlot({ title, cur = defaultSlot(), note = '', okLabel = 'Add' } = {}) {
+  return new Promise((resolve) => {
+    let chosen = slots().includes(cur) ? cur : slots()[0];
+    let done = false;
+    openSheet({
+      title,
+      body: `${note ? `<p class="small muted" style="margin:0 0 10px">${esc(note)}</p>` : ''}
+        <div class="chips" data-slots style="flex-wrap:wrap">${slots().map((s) => `<button class="chip ${s === chosen ? 'on' : ''}" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>`,
+      footer: `<button class="btn primary" data-ok>${esc(okLabel)} to ${esc(chosen)}</button>`,
+      onMount: (el, close) => {
+        const ok = el.querySelector('[data-ok]');
+        el.querySelector('[data-slots]').onclick = (e) => {
+          const b = e.target.closest('[data-s]'); if (!b) return;
+          chosen = b.dataset.s;
+          el.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', x === b));
+          ok.textContent = `${okLabel} to ${chosen}`;
+        };
+        ok.onclick = () => { done = true; close(); resolve(chosen); };
+      },
+      onClose: () => { if (!done) resolve(null); },
+    });
   });
 }
 
@@ -286,17 +372,20 @@ function openMealLog(meal, date, slot, closeParent) {
 }
 
 // ================================================================== QUICK ADD
-export function openQuick({ date = state.date, slot = defaultSlot(), entry = null } = {}) {
-  const m = entry?.macros || zero();
+export function openQuick({ date = state.date, slot = defaultSlot(), entry = null, preset = null } = {}) {
+  const src = entry || preset;
+  const m = src?.macros || zero();
+  const canCopy = entry && entry.date !== today();
   openSheet({
     title: entry ? 'Edit quick add' : 'Quick add',
     body: `
-      <label class="field"><span>Name (optional)</span><input class="input" data-name value="${esc(entry?.name && entry.name !== 'Quick add' ? entry.name : '')}" placeholder="e.g. Restaurant lunch"></label>
+      <label class="field"><span>Name (optional)</span><input class="input" data-name value="${esc(src?.name && src.name !== 'Quick add' ? src.name : '')}" placeholder="e.g. Restaurant lunch"></label>
       <div class="grid5" style="margin-top:12px">
         ${[['kcal', 'kcal'], ['p', 'Prot'], ['c', 'Carb'], ['f', 'Fat'], ['fib', 'Fiber']].map(([k, l]) => `<label class="field"><span>${l}</span><input class="input" inputmode="decimal" data-m="${k}" value="${m[k] || ''}"></label>`).join('')}
       </div>
       <p class="small muted" data-hint>Leave kcal empty to calculate it from the macros (4/4/9).</p>
-      <label class="field"><span>Meal</span>${slotSelect(entry ? entry.slot : slot)}</label>`,
+      <label class="field"><span>Meal</span>${slotSelect(entry ? entry.slot : slot)}</label>
+      ${canCopy ? `<button class="btn gold block" style="margin-top:12px" data-totoday>${iconInline(ICON.copy)} Add to today…</button>` : ''}`,
     footer: entry ? `<button class="btn danger" data-del>Delete</button><button class="btn primary" data-ok>Update</button>` : `<button class="btn primary" data-ok>Log it</button>`,
     onMount: (el, close) => {
       const read = () => { const o = {}; el.querySelectorAll('[data-m]').forEach((i) => { o[i.dataset.m] = num(i.value); }); return o; };
@@ -321,6 +410,74 @@ export function openQuick({ date = state.date, slot = defaultSlot(), entry = nul
         await db.del('entries', entry.id); close(); render();
         toast('Entry deleted', { label: 'Undo', run: async () => { await db.put('entries', entry); render(); } });
       });
+      el.querySelector('[data-totoday]')?.addEventListener('click', async () => {
+        const o = read();
+        if (!o.kcal && !o.p && !o.c && !o.f) { toast('Enter at least calories or one macro.'); return; }
+        const name = el.querySelector('[data-name]').value.trim();
+        const s = await pickSlot({ title: 'Add to today', cur: entry.slot, note: name || 'Quick add' });
+        if (!s) return;
+        await logQuick(name, o, today(), s);
+        close(); render();
+        addedToast(s);
+      });
+    },
+  });
+}
+
+// ================================================================== LABEL READER
+export function draftFromLabel(r) {
+  const unit = r.unit === 'ml' || r.serving?.unit === 'ml' ? 'ml' : 'g';
+  return { per100: { ...r.per100 }, unit, servings: r.serving ? [{ label: '1 porção', grams: r.serving.grams }] : [] };
+}
+
+function labelInfoHTML(r) {
+  return `<div class="card banner" style="display:block;margin:0 0 12px;padding:10px 12px">
+    <div class="t small">Read from your photo — check each number against the label.</div>
+    ${r.notes.map((n) => `<div class="small muted">• ${esc(n)}</div>`).join('')}
+    ${r.consistent === false ? '<div class="small" style="color:var(--warn)">• Calories and macros don’t quite add up — double-check them.</div>' : ''}
+    <details style="margin-top:6px"><summary class="small muted">Text the reader saw</summary><pre class="ocr">${esc(r.text.trim())}</pre></details></div>`;
+}
+
+export function openLabelReader({ onResult } = {}) {
+  openSheet({
+    title: 'Read a label',
+    body: `
+      <p class="small muted" style="margin:0 0 12px">Photograph just the nutrition table: straight on, close, in good light, no glare. It's read on your phone — nothing is uploaded.</p>
+      <div class="grid2">
+        <label class="btn primary block">${iconInline(ICON.camera)} Take photo<input type="file" accept="image/*" capture="environment" data-file hidden></label>
+        <label class="btn block">${iconInline(ICON.image)} From library<input type="file" accept="image/*" data-file hidden></label>
+      </div>
+      <div data-stage style="margin-top:14px"></div>`,
+    onMount: (el, close) => {
+      const stage = el.querySelector('[data-stage]');
+      let busy = false;
+      el.querySelectorAll('[data-file]').forEach((inp) => inp.addEventListener('change', async () => {
+        const file = inp.files?.[0];
+        inp.value = '';
+        if (!file || busy) return;
+        busy = true;
+        const url = URL.createObjectURL(file);
+        stage.innerHTML = `<img src="${url}" alt="Your label photo" class="labelprev">
+          <p class="small" data-st style="margin:10px 0 6px">Preparing photo…</p><div class="meter"><i data-bar style="width:4%"></i></div>`;
+        const st = stage.querySelector('[data-st]'), bar = stage.querySelector('[data-bar]');
+        try {
+          const r = await readLabel(file, (msg, p) => { st.textContent = msg; bar.style.width = p == null ? '8%' : `${Math.max(8, Math.round(p * 100))}%`; });
+          if (!el.isConnected) return;
+          if (!r.ok) {
+            stage.innerHTML = `<div class="empty" style="padding:14px 4px">Couldn't find the nutrition values in that photo. Try again closer to the table, straight on and without glare — or crop the photo to just the table first.</div>
+              <details><summary class="small muted">Text the reader saw</summary><pre class="ocr">${esc(r.text.trim() || '(nothing)')}</pre></details>`;
+            return;
+          }
+          close();
+          onResult?.(r);
+        } catch (e) {
+          console.error(e);
+          stage.innerHTML = `<div class="empty" style="padding:14px 4px">${esc(e.message || 'The label reader failed to start.')} The first use needs an internet connection to download the reader.</div>`;
+        } finally {
+          busy = false;
+          URL.revokeObjectURL(url);
+        }
+      }));
     },
   });
 }
@@ -378,7 +535,7 @@ export function openScanner({ date, slot, pick, onDone, library = false }) {
 }
 
 // ================================================================== FOOD FORM
-export function openFoodForm({ food = null, draft = {}, onSaved } = {}) {
+export function openFoodForm({ food = null, draft = {}, fromLabel = null, onSaved } = {}) {
   const f = food ? structuredClone(food) : { name: '', brand: '', barcode: '', per100: zero(), servings: [], favourite: false, source: 'custom', ...draft };
   let basis = 'g100';
   let servings = [...(f.servings || [])];
@@ -387,6 +544,7 @@ export function openFoodForm({ food = null, draft = {}, onSaved } = {}) {
   openSheet({
     title: food ? 'Edit food' : 'New food',
     body: isRecipe ? `<p class="muted">This food is generated from a recipe. Edit it in Foods → Meals & recipes.</p>` : `
+      <div data-labelinfo>${fromLabel ? labelInfoHTML(fromLabel) : ''}</div>
       <label class="field"><span>Name</span><input class="input" data-k="name" value="${esc(f.name)}" placeholder="e.g. Frango grelhado" autofocus></label>
       <div class="grid2" style="margin-top:10px">
         <label class="field"><span>Brand</span><input class="input" data-k="brand" value="${esc(f.brand || '')}"></label>
@@ -394,6 +552,7 @@ export function openFoodForm({ food = null, draft = {}, onSaved } = {}) {
       </div>
       <label class="field" style="margin-top:10px"><span>Measured in</span><select class="input" data-unit>
         <option value="g" ${U(f) === 'g' ? 'selected' : ''}>Grams (g)</option><option value="ml" ${U(f) === 'ml' ? 'selected' : ''}>Millilitres (ml) — drinks</option></select></label>
+      <button class="btn gold block" style="margin-top:14px" data-readlabel>${iconInline(ICON.camera)} ${fromLabel ? 'Read another photo' : 'Read label from photo'}</button>
       <div class="row between" style="margin:16px 0 8px"><span class="eyebrow" style="margin:0">Nutrition</span>
         <div class="seg" data-basis><button class="on" data-b="g100" data-per100>Per 100 ${U(f)}</button><button data-b="serv">Per serving</button></div></div>
       <label class="field hidden" data-servwrap><span data-servlbl>Serving size (${U(f)}) — as printed on the label</span><input class="input" inputmode="decimal" data-servg placeholder="e.g. 30"></label>
@@ -432,11 +591,28 @@ export function openFoodForm({ food = null, draft = {}, onSaved } = {}) {
         el.querySelector('[data-servwrap]').classList.toggle('hidden', basis !== 'serv');
       };
       const chk = el.querySelector('[data-chk]');
-      el.querySelectorAll('[data-n]').forEach((i) => i.addEventListener('input', () => {
+      const check = () => {
         const o = {}; el.querySelectorAll('[data-n]').forEach((x) => { o[x.dataset.n] = num(x.value); });
         const calc = kcalFromMacros(o);
         chk.textContent = o.kcal && Math.abs(calc - o.kcal) > Math.max(25, o.kcal * 0.15) ? `Heads up: macros add up to ~${fmt(calc)} kcal.` : '';
-      }));
+      };
+      el.querySelectorAll('[data-n]').forEach((i) => i.addEventListener('input', check));
+      el.querySelector('[data-readlabel]').onclick = () => openLabelReader({
+        onResult: (r) => {
+          const d = draftFromLabel(r);
+          // switch to "per 100" basis and the unit the label uses, then fill the numbers
+          el.querySelector('[data-b="g100"]').click();
+          const us = el.querySelector('[data-unit]'); us.value = d.unit; us.dispatchEvent(new Event('change'));
+          for (const k of MACROS) el.querySelector(`[data-n="${k}"]`).value = round(d.per100[k], 1);
+          if (d.servings.length && !servings.some((x) => x.grams === d.servings[0].grams)) { servings.unshift(d.servings[0]); drawSv(); }
+          el.querySelector('[data-labelinfo]').innerHTML = labelInfoHTML(r);
+          el.querySelector('[data-readlabel]').innerHTML = `${iconInline(ICON.camera)} Read another photo`;
+          check();
+          el.querySelector('.sheet-b').scrollTop = 0;
+          toast('Values filled in — check them');
+        },
+      });
+      check();
       el.querySelector('[data-ok]').onclick = async () => {
         const v = (k) => el.querySelector(`[data-k="${k}"]`).value.trim();
         if (!v('name')) { toast('Give the food a name.'); return; }

@@ -4,7 +4,7 @@ import { toast, download, confirmSheet } from '../ui.js';
 import { render } from '../logic.js';
 import { openCheckIn } from '../sheets.js';
 
-export const APP_VERSION = '1.1.1';
+export const APP_VERSION = '1.2.0';
 
 export async function renderSettings(view, top) {
   top.innerHTML = '';

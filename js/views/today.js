@@ -1,8 +1,8 @@
 import { db, settings, targetFor } from '../db.js';
 import { esc, fmt, num, prettyDate, addDays, today } from '../util.js';
 import { ICON, openSheet, toast } from '../ui.js';
-import { state, render, totals, slots, copyEntries, saveWeight, intakeMap } from '../logic.js';
-import { openAdd, openEntry, openQuick, openScanner, openCheckIn, openMealBuilder } from '../sheets.js';
+import { state, render, totals, slots, copyEntries, copyToDay, saveWeight, intakeMap } from '../logic.js';
+import { openAdd, openEntry, openQuick, openScanner, openCheckIn, openMealBuilder, pickSlot } from '../sheets.js';
 import { checkInDue, weightTrend } from '../coach.js';
 
 function meterPct(v, t) { return t > 0 ? Math.min(100, (v / t) * 100) : 0; }
@@ -104,6 +104,7 @@ function slotMenu(slot, date, slotEntries) {
     title: slot,
     body: `<div class="list">
       <button class="item" data-a="quick"><div class="main"><div class="n">Quick add</div><div class="d">Type calories/macros directly</div></div></button>
+      ${date !== today() ? `<button class="item" data-a="totoday" ${slotEntries.length ? '' : 'disabled'}><div class="main"><div class="n ${slotEntries.length ? '' : 'dim'}" style="color:var(--gold)">Add this ${esc(slot.toLowerCase())} to today</div><div class="d">Copy all ${slotEntries.length} items into today — you pick the meal</div></div></button>` : ''}
       <button class="item" data-a="scan"><div class="main"><div class="n">Scan barcode</div><div class="d">Find a packaged product</div></div></button>
       <button class="item" data-a="copyy"><div class="main"><div class="n">Copy from previous day</div><div class="d">Same ${esc(slot.toLowerCase())} as ${prettyDate(addDays(date, -1)).toLowerCase()}</div></div></button>
       <button class="item" data-a="save" ${slotEntries.length ? '' : 'disabled'}><div class="main"><div class="n ${slotEntries.length ? '' : 'dim'}">Save as meal</div><div class="d">Reuse these ${slotEntries.length} items in one tap</div></div></button>
@@ -112,6 +113,15 @@ function slotMenu(slot, date, slotEntries) {
     onMount: (el, close) => {
       el.querySelector('[data-a="quick"]').onclick = () => { close(); openQuick({ date, slot }); };
       el.querySelector('[data-a="scan"]').onclick = () => { close(); openScanner({ date, slot }); };
+      el.querySelector('[data-a="totoday"]')?.addEventListener('click', async () => {
+        if (!slotEntries.length) return;
+        close();
+        const s = await pickSlot({ title: 'Add to today', cur: slot, note: `${slotEntries.length} items from ${prettyDate(date).toLowerCase()}'s ${slot.toLowerCase()}` });
+        if (!s) return;
+        const c = await copyToDay(slotEntries, today(), s);
+        render();
+        toast(`Added ${c.length} items to today · ${s}`, { label: 'View', run: () => { state.date = today(); render(); } });
+      });
       el.querySelector('[data-a="copyy"]').onclick = async () => {
         close();
         const c = await copyEntries(addDays(date, -1), date, slot);
